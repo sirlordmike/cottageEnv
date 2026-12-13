@@ -9,7 +9,7 @@ const Timer = new THREE.Timer();
 const scene = new THREE.Scene();
 
 const loader = new GLTFLoader();
-loader.load('/cottageEnv Complete.glb', (gltf) => {
+loader.load('/cottageEnv.glb', (gltf) => {
 const cotEnv = gltf.scene;
 cotEnv.scale.set(.3,.3,.3);
 cotEnv.position.y = -3.4;
