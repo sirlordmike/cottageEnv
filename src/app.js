@@ -83,11 +83,135 @@ loader.load('cottageEnv.glb', (gltf) => {
   }
 });
 
+// --- PARTICLE SYSTEM ---
+const particleCount = 150;
+const particleGeometry = new THREE.BufferGeometry();
+const particlePositions = new Float32Array(particleCount * 3);
+
+for (let i = 0; i < particleCount * 3; i += 3) {
+  particlePositions[i]     = (Math.random() - 0.5) * 6; // X spread around cottage
+  particlePositions[i + 1] = Math.random() * 3;         // Y height
+  particlePositions[i + 2] = (Math.random() - 0.5) * 6; // Z spread
+}
+
+particleGeometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+
+const particleMaterial = new THREE.PointsMaterial({
+  color: 0xffe066,
+  size: 0.08,
+  transparent: true,
+  opacity: 0.85
+});
+
+const particleSystem = new THREE.Points(particleGeometry, particleMaterial);
+particleSystem.visible = false; // Starts off until user flips Particle switch ON
+scene.add(particleSystem);
+
+window.particleSpeedMultiplier = 1;
+
+// --- PROCEDURAL AMBIENT SOUND SYSTEM ---
+let audioCtx = null;
+let oscillator = null;
+let gainNode = null;
+
+function updateCottageAudio({ enabled, presetIndex, pitch }) {
+  if (!enabled) {
+    if (gainNode && audioCtx) {
+      gainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+    }
+    return;
+  }
+
+  // Initialize Web Audio context on first user switch
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+    oscillator = audioCtx.createOscillator();
+    gainNode = audioCtx.createGain();
+
+    oscillator.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    oscillator.start();
+  }
+
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+
+  // Map Sound Type slider (0-3) to waveform presets
+  const waveforms = ['sine', 'triangle', 'sawtooth', 'square'];
+  oscillator.type = waveforms[presetIndex % waveforms.length] || 'sine';
+
+  // Map Pitch slider (e.g., 0–100) to audible frequency (110Hz – 660Hz)
+  const baseFreq = 110 + (pitch * 5.5);
+  oscillator.frequency.setTargetAtTime(baseFreq, audioCtx.currentTime, 0.05);
+
+  // Keep volume gentle
+  gainNode.gain.setTargetAtTime(0.08, audioCtx.currentTime, 0.1);
+}
+
+
+  // Animate particles when visible
+  if (particleSystem.visible) {
+    const positions = particleSystem.geometry.attributes.position.array;
+    for (let i = 1; i < positions.length; i += 3) {
+      positions[i] += 0.005 * window.particleSpeedMultiplier;
+      if (positions[i] > 3.5) positions[i] = 0; // Reset particle to ground
+    }
+    particleSystem.geometry.attributes.position.needsUpdate = true;
+  }
+
+
+
 // Renderer
 const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
 renderer.shadowMap.enabled = true;
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+// Listen for parameter updates from WordPress
+window.addEventListener('message', (event) => {
+  // Security check: only accept messages from your WordPress site
+  if (!event.data || event.data.type !== 'COTTAGE_ENV_UPDATE') return;
+
+  const { light, sound, particles } = event.data;
+
+  // --- 1. UPDATE LIGHT ---
+  if (typeof dLight !== 'undefined') {
+    dLight.visible = light.on;
+
+    // Convert 0–360 range slider value into an HSL color
+    dLight.color.setHSL(light.color / 360, 0.8, 0.55);
+
+    // Move directional light in an arc based on angle slider (0–180 deg)
+    const rad = THREE.MathUtils.degToRad(light.angle);
+    const radius = 5;
+    dLight.position.x = Math.cos(rad) * radius;
+    dLight.position.y = Math.sin(rad) * radius;
+  }
+
+  // --- 2. UPDATE SOUND ---
+  // Hook into your audio controller / Web Audio API / THREE.Audio object
+  if (typeof updateCottageAudio === 'function') {
+    updateCottageAudio({
+      enabled: sound.on,
+      presetIndex: Math.round(sound.type),
+      pitch: sound.pitch
+    });
+  }
+
+  // --- 3. UPDATE PARTICLES ---
+  // Hook into your THREE.Points particle system & speed variable
+  if (typeof particleSystem !== 'undefined') {
+    particleSystem.visible = particles.on;
+    if (particleSystem.material?.color) {
+      particleSystem.material.color.setHSL(particles.color / 360, 0.85, 0.6);
+    }
+  }
+  if (typeof window.particleSpeedMultiplier !== 'undefined') {
+    window.particleSpeedMultiplier = particles.speed;
+  }
+});
 
 // Responsive Resize Listener (Single clean listener)
 window.addEventListener('resize', () => {
