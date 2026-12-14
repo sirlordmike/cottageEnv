@@ -1,33 +1,33 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
 const canvas = document.querySelector('canvas.webgl');
 let mixer;
-const Timer = new THREE.Timer();
+const timer = new THREE.Timer();
 
-//scene
+// Scene
 const scene = new THREE.Scene();
 
-const loader = new GLTFLoader();
-loader.load('cottageEnv.glb', (gltf) => {
-const cotEnv = gltf.scene;
-cotEnv.scale.set(.3,.3,.3);
-cotEnv.position.y = -3.4;
-cotEnv.position.z = .9;
-cotEnv.position.x = 0;
-  cotEnv.traverse((child) => {
-    if (child.isMesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
+// Camera (Added 45° FOV as the first argument!)
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(0, 1.5, 6); // Adjust distance (6) closer or further as needed
+scene.add(camera);
 
-      if (child.material?.map) {
-        child.material.map.anisotropy = 16; // Sharpens angled textures
-      }
-    }
-  });
-  scene.add(cotEnv);
+// Controls
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
 
-  const d = 1.42;
+// Lighting
+const hemiLight = new THREE.HemisphereLight(0x87ceeb, 0x222222, 1);
+scene.add(hemiLight);
+
+const dLight = new THREE.DirectionalLight(0xffffff, 6);
+dLight.castShadow = true;
+dLight.position.set(2, 4, 2);
+dLight.shadow.bias = -0.0001;
+
+const d = 1.42;
 dLight.shadow.camera.left = -d;
 dLight.shadow.camera.right = d;
 dLight.shadow.camera.top = 1.89;
@@ -35,90 +35,85 @@ dLight.shadow.camera.bottom = -1.85;
 dLight.shadow.camera.near = 1;
 dLight.shadow.camera.far = 35;
 dLight.shadow.camera.updateProjectionMatrix();
-
 dLight.shadow.mapSize.set(2048, 2048);
 
- // Initialize the AnimationMixer on the loaded root scene/model
-  mixer = new THREE.AnimationMixer(cotEnv);
-
-  // Play the first animation clip (or find a specific clip by name)
-  if (gltf.animations.length > 0) {
-    const clip = gltf.animations[0]; 
-    // Or: const clip = THREE.AnimationClip.findByName(gltf.animations, 'Idle');
-    const action = mixer.clipAction(clip);
-    action.play();
-  }
-
-});
-
-//cheap global illumination
-const hemiLight = new THREE.HemisphereLight(0x87ceeb, 0x222222, 1);
-scene.add(hemiLight);
-
-//lighting
-const dLight = new THREE.DirectionalLight(0xffffff, 6);
 const ambient = new THREE.AmbientLight(0xffffff, 1);
-const Lhelper = new THREE.DirectionalLightHelper(dLight);
-const Chelper = new THREE.CameraHelper(dLight.shadow.camera);
-dLight.castShadow = true;
-dLight.position.y = 1;
-dLight.shadow.bias = -.0001;
 scene.add(dLight, ambient);
 
-// //box
-// const box = new THREE.Mesh(
-//     new THREE.BoxGeometry(1,1,1),
-//     new THREE.MeshStandardMaterial({color: 0xffffff, metalness: .04, roughness: .03})
-// );
-// box.position.y = -1;
-// box.castShadow = true;
-// scene.add(box);
+// Load GLB Model
+const loader = new GLTFLoader();
+loader.load('cottageEnv.glb', (gltf) => {
+  const cotEnv = gltf.scene;
 
-// //floor
-// const floor = new THREE.Mesh(
-//     new THREE.PlaneGeometry(4,4),
-//     new THREE.MeshStandardMaterial({color: 0xffffff, metalness: .04, roughness: .03})
-// );
-// floor.rotation.x = -Math.PI/2;
-// floor.receiveShadow = true;
-// floor.position.y = -3;
-// scene.add(floor);
+  // 1. Scale FIRST before measuring the bounding box
+  cotEnv.scale.set(0.3, 0.3, 0.3);
 
-//camera
-const camera = new THREE.PerspectiveCamera(window.innerWidth/window.innerHeight, 1, 100);
-camera.position.z = 200;
-scene.add(camera);
+  // 2. Calculate center AFTER scaling, then shift to (0, 0, 0)
+  const box = new THREE.Box3().setFromObject(cotEnv);
+  const center = box.getCenter(new THREE.Vector3());
 
-//renderer
-const renderer = new THREE.WebGLRenderer({canvas: canvas});
-renderer.shadowMap.enabled = true;
-renderer.render(scene, camera);
+  cotEnv.position.x -= center.x;
+  cotEnv.position.y -= center.y;
+  cotEnv.position.z -= center.z;
 
+  // (Optional) Fine-tune vertical height slightly if needed:
+  // cotEnv.position.y -= 0.5;
 
-//resize viewport
-window.addEventListener('resize', () => {
-    //camera
-    camera.aspect = window.innerWidth/window.innerHeight;
-    camera.updateProjectionMatrix();
-    //renderer
-    renderer.setSize(window.innerWidth, window.innerHeight);
-})
+  cotEnv.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (child.material?.map) {
+        child.material.map.anisotropy = 16;
+      }
+    }
+  });
 
-//controls
-const controls = new OrbitControls(camera, canvas);
+  scene.add(cotEnv);
 
-//animate 
-Timer.update();
-const delta = Timer.getDelta();
-const animate = () => {   
-  if (mixer) {
-    mixer.update(delta*.6); // Advances the animation timeline
+  // Aim camera & OrbitControls directly at the centered model
+  controls.target.set(0, 0, 0);
+  controls.update();
+
+  // Initialize AnimationMixer
+  mixer = new THREE.AnimationMixer(cotEnv);
+  if (gltf.animations.length > 0) {
+    const action = mixer.clipAction(gltf.animations[0]);
+    action.play();
   }
-    renderer.render(scene, camera);
-    controls.update;
-    controls.enableDamping = true;
-    Chelper.update();
-    //box.rotation.y += .009;
-    requestAnimationFrame(animate);
-}
+});
+
+// Renderer
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+// Responsive Resize Listener (Single clean listener)
+window.addEventListener('resize', () => {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(width, height);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+});
+
+// Animation Loop
+const animate = () => {
+  requestAnimationFrame(animate);
+
+  timer.update();
+  const delta = timer.getDelta();
+
+  if (mixer) {
+    mixer.update(delta * 0.6);
+  }
+
+  controls.update(); // Added missing () so damping works smoothly
+  renderer.render(scene, camera);
+};
+
 animate();
